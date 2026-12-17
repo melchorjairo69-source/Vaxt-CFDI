@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Vaxt Certus — CFDI a Excel</title>
+<meta name="claude:search" content="Herramienta para cargar varios CFDI en XML, verlos en una tabla de un renglón por factura con uso del CFDI, forma y método de pago explicados, y descargarlos como Excel. Funciona en el navegador sin subir archivos. Convertidor de facturas SAT a xlsx.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14213d;--mut:#5b6678;--bd:#dde2ea;--ac:#1d4ed8;--acx:#fff;--hd:#eaf0fb;--ok:#15803d;--er:#b91c1c;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1520;--card:#182131;--tx:#e8edf5;--mut:#9aa6ba;--bd:#2a364b;--ac:#6ea0ff;--acx:#0b1220;--hd:#1f2b40;--ok:#4ade80;--er:#f87171}}
+:root[data-theme="dark"]{--bg:#0f1520;--card:#182131;--tx:#e8edf5;--mut:#9aa6ba;--bd:#2a364b;--ac:#6ea0ff;--acx:#0b1220;--hd:#1f2b40;--ok:#4ade80;--er:#f87171}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1400px;margin:0 auto;padding:18px 14px 40px}
+h1{margin:0;font-size:22px}.sub{color:var(--mut);margin:2px 0 14px}
+#drop{border:2px dashed var(--bd);background:var(--card);border-radius:14px;padding:26px 14px;text-align:center;cursor:pointer}
+#drop.on{border-color:var(--ac)}
+#drop b{display:block;font-size:17px;margin-bottom:4px}
+button{font:inherit;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;background:var(--ac);color:var(--acx);font-weight:600}
+button.g{background:transparent;color:var(--tx);border:1px solid var(--bd)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+#st{flex:1;min-width:200px}.ok{color:var(--ok)}.er{color:var(--er)}
+.wrap{overflow:auto;border:1px solid var(--bd);border-radius:12px;background:var(--card);max-height:70vh}
+table{border-collapse:collapse;width:max-content;min-width:100%;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--hd);white-space:nowrap;z-index:1}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.u{font-family:ui-monospace,Menlo,monospace;font-size:12px;white-space:nowrap}
+td.c{min-width:320px;max-width:520px;white-space:pre-wrap}
+td.w{min-width:170px}
+.note{color:var(--mut);font-size:12.5px;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Vaxt Certus</h1>
+<p class="sub">CFDI a Excel — carga masiva, 100% en tu navegador</p>
+<div id="drop"><b>Arrastra tus XML aquí</b>o toca para seleccionar uno o varios archivos CFDI (.xml)<br><br><button type="button" id="pick">Seleccionar archivos</button></div>
+<input type="file" id="fi" accept=".xml,text/xml,application/xml" multiple hidden>
+<div class="bar"><div id="st"><b>0 CFDI procesados</b> · Listo para exportar a Excel.</div>
+<button type="button" class="g" id="clr" disabled>Limpiar</button><button type="button" id="dl" disabled>Descargar Excel (.xlsx)</button></div>
+<div class="wrap"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
+<p class="note">Un renglón por CFDI (no se duplican: se identifican por UUID) con todos sus conceptos. Ningún archivo sale de este navegador.</p>
+</main>
+<script>
+const USO={G01:"Adquisición de mercancías",G02:"Devoluciones, descuentos o bonificaciones",G03:"Gastos en general",I01:"Construcciones",I02:"Mobiliario y equipo de oficina para inversiones",I03:"Equipo de transporte",I04:"Equipo de cómputo y accesorios",I05:"Dados, troqueles, moldes, matrices y herramental",I06:"Comunicaciones telefónicas",I07:"Comunicaciones satelitales",I08:"Otra máquina y equipo",D01:"Honorarios médicos, dentales y hospitalarios",D02:"Gastos médicos por incapacidad o discapacidad",D03:"Gastos funerales",D04:"Donativos",D05:"Intereses reales pagados por créditos hipotecarios",D06:"Aportaciones voluntarias al SAR",D07:"Primas de seguros de gastos médicos",D08:"Gastos de transportación escolar obligatoria",D09:"Depósitos en cuentas para el ahorro, primas que tengan como base planes de pensiones",D10:"Pagos por servicios educativos (colegiaturas)",S01:"Sin efectos fiscales",CP01:"Pagos",CN01:"Nómina"};
+const FORMA={"01":"Efectivo","02":"Cheque nominativo","03":"Transferencia electrónica de fondos","04":"Tarjeta de crédito","05":"Monedero electrónico","06":"Dinero electrónico","08":"Vales de despensa","28":"Tarjeta de débito","29":"Tarjeta de servicio","99":"Otros"};
+const METODO={PUE:"Pago en una sola exhibición",PPD:"Pago en parcialidades o diferido"};
+const HEAD=["Fecha de emisión","Serie","Folio","UUID","UUID relacionado","RFC emisor","Nombre emisor","Uso CFDI","Conceptos","Subtotal","Descuentos","Total IEPS","IVA 16%","Retenido IVA","Retenido ISR","ISH","Total","Forma de pago","Método de pago"];
+const NUM=new Set([9,10,11,12,13,14,15,16]);
+const rows=[],seen=new Set();let dups=0,errs=[];
+const $=id=>document.getElementById(id);
+const withName=(map,k)=>k?(map[k]?k+" - "+map[k]:k+" - (clave no catalogada)"):"";
+const kids=(el,n)=>el?Array.from(el.children).filter(c=>c.localName===n):[];
+const all=(el,n)=>Array.from(el.getElementsByTagNameNS("*",n));
+const num=v=>{const x=parseFloat(v);return isNaN(x)?0:x};
+const r2=x=>Math.round(x*100)/100;
+
+function parseCFDI(txt){
+  const d=new DOMParser().parseFromString(txt,"application/xml");
+  if(d.getElementsByTagName("parsererror").length)throw new Error("XML inválido");
+  const c=d.documentElement;
+  if(c.localName!=="Comprobante")throw new Error("No es un CFDI");
+  const tfd=all(d,"TimbreFiscalDigital")[0];
+  const uuid=tfd?(tfd.getAttribute("UUID")||"").toUpperCase():"";
+  const em=kids(c,"Emisor")[0],re=kids(c,"Receptor")[0];
+  const rel=[];kids(c,"CfdiRelacionados").forEach(g=>kids(g,"CfdiRelacionado").forEach(x=>rel.push((x.getAttribute("UUID")||"").toUpperCase())));
+  const conc=kids(kids(c,"Conceptos")[0],"Concepto").map(x=>{
+    const cant=x.getAttribute("Cantidad");const ds=x.getAttribute("Descripcion")||"";
+    return (cant?cant+" x ":"")+ds});
+  let ieps=0,iva=0,rIva=0,rIsr=0,ish=0;
+  kids(c,"Impuestos").forEach(imp=>{
+    kids(kids(imp,"Traslados")[0],"Traslado").forEach(t=>{
+      const i=t.getAttribute("Impuesto"),m=num(t.getAttribute("Importe")),tasa=num(t.getAttribute("TasaOCuota"));
+      if(i==="003")ieps+=m;
+      else if(i==="002"&&Math.abs(tasa-0.16)<0.0001)iva+=m;});
+    kids(kids(imp,"Retenciones")[0],"Retencion").forEach(t=>{
+      const i=t.getAttribute("Impuesto"),m=num(t.getAttribute("Importe"));
+      if(i==="002")rIva+=m;else if(i==="001")rIsr+=m;});
+  });
+  all(c,"ImpuestosLocales").forEach(l=>all(l,"TrasladosLocales").forEach(t=>{
+    const nm=t.getAttribute("ImpLocTrasladado")||"";
+    if(/ISH|hosped/i.test(nm))ish+=num(t.getAttribute("Importe"));}));
+  const fp=(c.getAttribute("FormaPago")||"").trim(),mp=(c.getAttribute("MetodoPago")||"").trim().toUpperCase();
+  return {uuid,row:[
+    (c.getAttribute("Fecha")||"").replace("T"," "),c.getAttribute("Serie")||"",c.getAttribute("Folio")||"",uuid,rel.join(", "),
+    em?em.getAttribute("Rfc")||"":"",em?em.getAttribute("Nombre")||"":"",
+    withName(USO,re?(re.getAttribute("UsoCFDI")||"").trim():""),conc.join("\n"),
+    num(c.getAttribute("SubTotal")),num(c.getAttribute("Descuento")),r2(ieps),r2(iva),r2(rIva),r2(rIsr),r2(ish),
+    num(c.getAttribute("Total")),withName(FORMA,fp),withName(METODO,mp)]};
+}
+
+async function load(files){
+  for(const f of files){
+    if(!/\.xml$/i.test(f.name)){errs.push(f.name+": no es .xml");continue}
+    try{
+      const r=parseCFDI(await f.text());
+      const key=r.uuid||("sin-uuid:"+f.name+f.size);
+      if(seen.has(key)){dups++;continue}
+      seen.add(key);rows.push(r.row);
+    }catch(e){errs.push(f.name+": "+e.message)}
+  }
+  rows.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+  render();
+}
+
+function render(){
+  const th=$("th");th.textContent="";
+  const tr=document.createElement("tr");
+  HEAD.forEach(h=>{const e=document.createElement("th");e.textContent=h;tr.appendChild(e)});th.appendChild(tr);
+  const tb=$("tb");tb.textContent="";
+  const fr=document.createDocumentFragment();
+  rows.forEach(r=>{
+    const t=document.createElement("tr");
+    r.forEach((v,i)=>{
+      const td=document.createElement("td");
+      if(NUM.has(i)){td.className="n";td.textContent=v.toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2})}
+      else{td.textContent=v;if(i===3||i===4)td.className="u";else if(i===8)td.className="c";else if(i===7||i===17||i===18||i===6)td.className="w"}
+      t.appendChild(td)});
+    fr.appendChild(t)});
+  tb.appendChild(fr);
+  let s="<b>"+rows.length+" CFDI procesados</b>";
+  if(dups)s+=" · "+dups+" duplicados omitidos";
+  s+=rows.length?" · Listo para exportar a Excel.":" · Listo para exportar a Excel.";
+  const st=$("st");st.innerHTML=s;
+  if(errs.length){const e=document.createElement("div");e.className="er";e.textContent="Con error: "+errs.join(" | ");st.appendChild(e)}
+  $("dl").disabled=$("clr").disabled=!rows.length&&!errs.length;
+  $("dl").disabled=!rows.length;
+}
+
+async function save(){
+  const ws=XLSX.utils.aoa_to_sheet([HEAD,...rows]);
+  ws["!cols"]=HEAD.map((h,i)=>({wch:[10,8,10,38,38,15,32,34,70,13,13,13,13,13,13,13,13,34,30][i]||14}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"CFDI");
+  const name="CFDI_"+new Date().toISOString().slice(0,10)+".xlsx";
+  let d=null;
+  try{if(window.claude&&claude.use)d=await claude.use("downloads")}catch(e){}
+  if(d){try{await d.save({filename:name,data:new Uint8Array(XLSX.write(wb,{type:"array",bookType:"xlsx"}))})}catch(e){}}
+  else XLSX.writeFile(wb,name);
+}
+
+const fi=$("fi"),dr=$("drop");
+$("pick").onclick=e=>{e.stopPropagation();fi.click()};
+dr.onclick=()=>fi.click();
+fi.onchange=()=>{load(Array.from(fi.files));fi.value=""};
+["dragenter","dragover"].forEach(ev=>dr.addEventListener(ev,e=>{e.preventDefault();dr.classList.add("on")}));
+["dragleave","drop"].forEach(ev=>dr.addEventListener(ev,e=>{e.preventDefault();dr.classList.remove("on")}));
+dr.addEventListener("drop",e=>load(Array.from(e.dataTransfer.files)));
+$("dl").onclick=save;
+$("clr").onclick=()=>{rows.length=0;seen.clear();dups=0;errs=[];render()};
+render();
+</script>
+</body>
+</html>
